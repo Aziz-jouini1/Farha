@@ -1,0 +1,6 @@
+{
+  "name": "SOS Merci — Don volontaire",
+  "description": "Plateforme de remerciement et d'impact pour les donateurs de l'opération Don volontaire SOS Villages d'Enfants Tunisie.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
