@@ -23,6 +23,21 @@ export interface MilestoneStatus {
   unlocked: boolean;
 }
 
+export interface ContributorSummary {
+  id: string;
+  name: string;
+  totalDt: number;
+  donationsCount: number;
+  lastDonatedAt: string;
+  isDemo?: boolean;
+  isCurrentUser?: boolean;
+}
+
+export interface UserDonationSummary {
+  totalDt: number;
+  donationsCount: number;
+}
+
 export interface ImpactState {
   demoTotalsByCause: AllocationMap;
   demoTotalCollectiveDt: number;
@@ -30,6 +45,8 @@ export interface ImpactState {
   demoBusGoalDt: number;
   demoDonorCount: number;
   milestones: MilestoneStatus[];
+  contributors: ContributorSummary[];
+  myDonations?: UserDonationSummary;
 }
 
 export interface ReceiptAnalyzeResponse {

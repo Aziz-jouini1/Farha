@@ -27,6 +27,7 @@ const FALLBACK_IMPACT_STATE: ImpactState = {
     { id: 'clothes_tablets', thresholdDt: 3200, unlocked: true },
     { id: 'school_bus', thresholdDt: 4500, unlocked: false },
   ],
+  contributors: [],
 };
 
 export default function App() {
@@ -44,10 +45,12 @@ export default function App() {
     document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr';
   }, [language]);
 
-  // Fetch initial collective demo impact from Express backend
+  // Fetch collective impact & logged-in user's donation summary from Express backend
   useEffect(() => {
     let active = true;
-    fetch('/api/impact')
+    fetch('/api/impact', {
+      headers: authToken ? { Authorization: `Bearer ${authToken}` } : undefined,
+    })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: ImpactState | null) => {
         if (active && data) {
@@ -60,7 +63,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [authToken]);
 
   const handleNavigate = (nextScreen: Screen) => {
     if ((nextScreen === 'upload' || nextScreen === 'impact') && !authToken) {
@@ -101,6 +104,7 @@ export default function App() {
         language={language}
         currentScreen={screen}
         currentUser={currentUser}
+        myTotalDt={impactState.myDonations?.totalDt}
         onOpenOperation={() => handleNavigate('operation')}
         onLogoClick={() => handleNavigate(authToken ? 'upload' : 'login')}
         onLogout={handleLogout}
@@ -120,6 +124,7 @@ export default function App() {
           <UploadScreen
             language={language}
             authToken={authToken}
+            impactState={impactState}
             onUnauthorized={handleLogout}
             onReceiptReady={handleReceiptReady}
           />
@@ -141,6 +146,7 @@ export default function App() {
           <UploadScreen
             language={language}
             authToken={authToken}
+            impactState={impactState}
             onUnauthorized={handleLogout}
             onReceiptReady={handleReceiptReady}
           />

@@ -8,12 +8,14 @@ import {
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react';
-import type { ActiveReceipt, Language, ReceiptAnalyzeResponse } from '../types';
+import type { ActiveReceipt, ImpactState, Language, ReceiptAnalyzeResponse } from '../types';
 import { TRANSLATIONS } from '../i18n/translations';
+import { ContributorsSection } from './ContributorsSection';
 
 interface UploadScreenProps {
   language: Language;
   authToken: string;
+  impactState: ImpactState;
   onUnauthorized: () => void;
   onReceiptReady: (receipt: ActiveReceipt) => void;
 }
@@ -31,6 +33,7 @@ const MAX_BYTES = 10 * 1024 * 1024;
 export const UploadScreen: React.FC<UploadScreenProps> = ({
   language,
   authToken,
+  impactState,
   onUnauthorized,
   onReceiptReady,
 }) => {
@@ -183,7 +186,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
       if (data.status === 'ok' && data.amountDt >= 1) {
         setDetectedReceipt({
           amountDt: data.amountDt,
-          matchedLine: data.matchedLine || 'DON VOLONTAIRE SOS',
+          matchedLine: data.matchedLine || 'DON VOLONTAIRE',
           ticketHash: data.ticketHash,
           fileHash: data.fileHash,
           allocationToken: data.allocationToken,
@@ -474,6 +477,9 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
           <ShieldCheck className="w-5 h-5 text-[#0077CC] shrink-0 mt-0.5" aria-hidden="true" />
           <p className="leading-relaxed font-medium">{t.upload.privacyHint}</p>
         </div>
+
+        {/* Personal Donation Total & Contributors List */}
+        <ContributorsSection language={language} impactState={impactState} />
       </div>
     </div>
   );

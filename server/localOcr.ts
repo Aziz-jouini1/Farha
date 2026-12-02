@@ -38,10 +38,13 @@ async function getOcrWorker(): Promise<Worker> {
 
 function normalizeOcrNumericNoise(segment: string): string {
   return segment
-    // OCR often reads "1.000" as "l.000", "I.000", "1/000", "1.OOO", or "1.00O"
-    .replace(/\b[lI|]([.,\/][0O]{2,3})\b/g, '1$1')
+    // OCR often reads "1.000" as "l.000", "I.000", "i.000", "1/000", "1.(00", "1.L00", "1.OOO", or "1.00O"
+    .replace(/(?:^|\s)[lIi|]([.,\/][0O(cCLl]{2,3})\b/g, ' 1$1')
     .replace(/\b(\d{1,3})\s*\/\s*([0O]{2,3})\b/gi, (_, whole: string, dec: string) => {
       return `${whole}.${dec.replace(/O/gi, '0')}`;
+    })
+    .replace(/(\d)[.,]([0O(cCLl][0O]{1,2})\b/g, (_, whole: string) => {
+      return `${whole}.000`;
     })
     .replace(/(\d)[.,]([0O]{2,3})\b/gi, (_, whole: string, dec: string) => {
       return `${whole}.${dec.replace(/O/gi, '0')}`;
@@ -63,26 +66,129 @@ function parseDinarAmountToken(token: string): number {
   return num;
 }
 
-// Match real Tunisian POS checkout donation labels, including MG's truncated "DON VOLONTAI"
-const DONATION_LINE_PATTERNS: RegExp[] = [
-  /\b(?:DON|D0N|BON|DOM)\s+V[O0]L[O0]NT[A-Z0-9]{0,7}(?:\s+S[O0]S)?\b/i,
-  /\b(?:DON|D0N|DONATION)\s+(?:POUR\s+|AUX\s+)?(?:VILLAGES?\s+D['’]?\s*ENFANTS\s+)?S[O0]S\b/i,
-  /\bS[O0]S\s+(?:DON|DONATION)\b/i,
+// Match full or partial/truncated Tunisian POS checkout donation labels
+// (e.g. "DON VOLONTAIRE SOS", "DON VOLONTAI", "DON VOLONT", "DON VOL", "VOLONTAI", "DON SOS", "DON")
+const NON_DONATION_LINE_RE =
+  /\b(?:TOTAL|T0TAL|SOUS[- ]?TOTAL|ESPECES|CARTE|TICKET|RE[CÇ]U|FACTURE|MERCI|FIDELITE|RECLAMATION|SUGGESTION|CAISSE|CAISSIER|MAGASIN|AVENUE|RUE|TIMBRE|SAC\s+DE|RENDU|MONNAIE|TVA)\b/i;
+
+const DONATION_LINE_PATTERNS: Array<{ pattern: RegExp; strong: boolean }> = [
+  // "DON VOL..." with OCR tolerance (e.g. DON VOLONTAI, DON VOLCNTAL, OON VOLONTAI, DON VOLON, DON VOL, BON VOLONTAI)
+  {
+    pattern: /\b(?:DON|D0N|BON|DOM|0ON|OON|00N)\s+V[O0]?L[A-Z0-9]{0,10}(?:\s+S[O0]S)?\b/i,
+    strong: true,
+  },
+  // Clipped prefix "[ON VOLONTAI" or standalone "VOLONT..." / "VOLCNT..."
+  {
+    pattern: /\bV[O0]L[O0C][NM]?[T1I][A-Z0-9]{0,8}\b/i,
+    strong: true,
+  },
+  // "DON ... SOS" or "SOS DON" or "DONATION"
+  {
+    pattern: /\b(?:DON|D0N|D[O0]NAT[I1l][O0]N)\s+(?:POUR\s+|AUX\s+|DE\s+)?(?:VILLAGES?\s+D['’]?\s*ENFANTS\s+)?S[O0]S\b/i,
+    strong: true,
+  },
+  {
+    pattern: /\bS[O0]S\s+(?:DON|D0N|D[O0]NAT[I1l][O0]N)\b/i,
+    strong: true,
+  },
+  {
+    pattern: /\bD[O0]NAT[I1l][O0]N\b/i,
+    strong: true,
+  },
+  // Standalone "DON" or "SOS" on an item line (weak match; checked against NON_DONATION_LINE_RE)
+  {
+    pattern: /\b(?:DON|D0N)\b/i,
+    strong: false,
+  },
+  {
+    pattern: /\bS[O0]S\b/i,
+    strong: false,
+  },
 ];
 
-function findDonationLabelMatch(line: string): RegExpMatchArray | null {
-  for (const pattern of DONATION_LINE_PATTERNS) {
-    const m = line.match(pattern);
-    if (m) return m;
+function findDonationLabelMatch(
+  line: string
+): { match: RegExpMatchArray; strong: boolean } | null {
+  if (NON_DONATION_LINE_RE.test(line)) {
+    return null;
+  }
+  for (const entry of DONATION_LINE_PATTERNS) {
+    const m = line.match(entry.pattern);
+    if (m) return { match: m, strong: entry.strong };
   }
   return null;
 }
 
+function extractLineDinarAmounts(segment: string): {
+  values: number[];
+  hasFormatted: boolean;
+} {
+  const formattedRegex = /(\d{1,4}[.,]\d{2,3})\b|\b(\d{1,4}(?:[.,]\d{1,3})?)\s*(?:DT|TND)\b/gi;
+  const formattedValues: number[] = [];
+  for (const m of segment.matchAll(formattedRegex)) {
+    const raw = m[1] || m[2];
+    if (!raw) continue;
+    const val = parseDinarAmountToken(raw);
+    if (val >= 1 && val <= 1000) {
+      formattedValues.push(val);
+    }
+  }
+
+  // Also catch lost-decimal 4-5 digit millime integers like "1000" or "2000"
+  const millimeIntRegex = /\b([1-9]\d?000)\b/g;
+  for (const m of segment.matchAll(millimeIntRegex)) {
+    const val = parseDinarAmountToken(m[1]);
+    if (val >= 1 && val <= 1000) {
+      formattedValues.push(val);
+    }
+  }
+
+  if (formattedValues.length > 0) {
+    // Prefer whole-dinar values (e.g. 1.000, 2.000, 5.000) if a noisy non-integer number leaked in
+    const wholeDinarValues = formattedValues.filter(
+      (n) => Math.abs(n - Math.round(n)) <= 0.05
+    );
+    return {
+      values: wholeDinarValues.length > 0 ? wholeDinarValues : formattedValues,
+      hasFormatted: true,
+    };
+  }
+
+  // Fallback only when no formatted price exists: bare integers (excluding e.g. "100 M")
+  const bareRegex = /\b(\d{1,3})\b(?!\s*[Mm]\b)/g;
+  const bareValues: number[] = [];
+  for (const m of segment.matchAll(bareRegex)) {
+    const val = parseDinarAmountToken(m[1]);
+    if (val >= 1 && val <= 200) {
+      bareValues.push(val);
+    }
+  }
+  return { values: bareValues, hasFormatted: false };
+}
+
+interface ParsedReceiptInternal extends GeminiReceiptExtraction {
+  strongMatchCount: number;
+  weakMatchCount: number;
+  formattedLineCount: number;
+}
+
 /**
- * Parse extracted receipt text for voluntary SOS / checkout donation lines
- * (such as "DON VOLONTAIRE SOS", "DON VOLONTAIRE", and MG's truncated "DON VOLONTAI").
+ * Parse extracted receipt text for voluntary checkout donation lines
+ * (does not require the full "DON VOLONTAIRE SOS" phrase; matches partial/truncated
+ * labels such as "DON VOLONTAI", "DON VOLONT", "DON VOL", "DON SOS", or "DON").
  */
 export function parseReceiptText(rawText: string): GeminiReceiptExtraction {
+  const parsed = parseReceiptTextInternal(rawText);
+  return {
+    foundDonationLine: parsed.foundDonationLine,
+    amountDt: parsed.amountDt,
+    ticketNumber: parsed.ticketNumber,
+    matchedLine: parsed.matchedLine,
+    isBlurry: parsed.isBlurry,
+  };
+}
+
+function parseReceiptTextInternal(rawText: string): ParsedReceiptInternal {
   const lines = rawText
     .split(/\r?\n/)
     .map((line) => line.replace(/\s+/g, ' ').trim())
@@ -96,15 +202,18 @@ export function parseReceiptText(rawText: string): GeminiReceiptExtraction {
       ticketNumber: '',
       matchedLine: '',
       isBlurry: true,
+      strongMatchCount: 0,
+      weakMatchCount: 0,
+      formattedLineCount: 0,
     };
   }
 
   // Extract ticket / receipt number if visible (or date+time transaction fingerprint)
   let ticketNumber = '';
   const ticketPatterns = [
-    /\bT[I1l]CKET\s*(?:N[°oº0]?|NO|#)?\s*[:.\-]?\s*([A-Z0-9\-/]{3,20})/i,
+    /\b[T1Iij][I1l]CKET\s*(?:N[°oº0]?|NO|#)?\s*[:.\-]?\s*([0-9]{3,20})\b/i,
     /\b(?:RE[CÇ]U|FACTURE)\s*(?:N[°oº0]?|NO|#)?\s*[:.\-]?\s*([A-Z0-9\-/]{3,20})/i,
-    /\bCA[I1l]SS[I1l]ER\s+[A-Z0-9]+\s+T[I1l]CKET\s*(?:N[°oº0]?|NO)?\s*[:.\-]?\s*([A-Z0-9\-/]{3,20})/i,
+    /\bCA[I1l]SS[I1l]ER\s+[A-Z0-9]+\s+[T1Iij]?[I1l]?CKET\s*(?:N[°oº0]?|NO)?\s*[:.\-]?\s*([0-9]{3,20})\b/i,
     /\b(\d{2}\/\d{2}\/\d{4}\s*[/\-]\s*\d{2}:\d{2}:\d{2})\b/,
   ];
   for (const pattern of ticketPatterns) {
@@ -117,42 +226,42 @@ export function parseReceiptText(rawText: string): GeminiReceiptExtraction {
 
   const matchedSnippets: string[] = [];
   let totalDt = 0;
+  let strongMatchCount = 0;
+  let weakMatchCount = 0;
+  let formattedLineCount = 0;
 
   for (let idx = 0; idx < lines.length; idx++) {
     const line = lines[idx];
-    const match = findDonationLabelMatch(line);
-    if (!match || match.index === undefined) continue;
+    const found = findDonationLabelMatch(line);
+    if (!found || found.match.index === undefined) continue;
+    const matchIndex = found.match.index;
+    const { match, strong } = found;
 
     // Leading quantity before label, e.g. "2 DON VOLONTAI 1.000 2.000" or "1 DON VOLONTAIRE SOS 1,000"
-    const beforeLabel = line.slice(0, match.index).trim();
+    const beforeLabel = line.slice(0, matchIndex).trim();
     const qtyMatch = beforeLabel.match(/(?:^|\s)([1-9]\d?)\s*[x×*]?\s*$/i);
     const leadingQty = qtyMatch ? Number.parseInt(qtyMatch[1], 10) : 1;
 
     // Normalize OCR noise in amounts after the donation label
-    const rawAfterLabel = line.slice(match.index + match[0].length).trim();
+    const rawAfterLabel = line.slice(matchIndex + match[0].length).trim();
     const afterLabel = normalizeOcrNumericNoise(rawAfterLabel);
     let snippet = line;
 
-    const amountRegex = /(\d{1,5}(?:[.,]\d{1,3})?)\s*(?:DT|TND)?/gi;
-    let numericTokens = [...afterLabel.matchAll(amountRegex)]
-      .map((m) => parseDinarAmountToken(m[1]))
-      .filter((n) => n >= 1 && n <= 1000);
+    let extracted = extractLineDinarAmounts(afterLabel);
 
     // If price wrapped onto the immediate next line
-    if (numericTokens.length === 0 && idx + 1 < lines.length) {
+    if (extracted.values.length === 0 && idx + 1 < lines.length) {
       const nextLine = normalizeOcrNumericNoise(lines[idx + 1]);
       if (/^\s*\d{1,5}(?:[.,]\d{1,3})?\s*(?:DT|TND)?(?:\s+\d{1,5}(?:[.,]\d{1,3})?)?\s*$/i.test(nextLine)) {
-        const nextAmounts = [...nextLine.matchAll(amountRegex)]
-          .map((m) => parseDinarAmountToken(m[1]))
-          .filter((n) => n >= 1 && n <= 1000);
-        if (nextAmounts.length > 0) {
-          numericTokens = nextAmounts;
+        const nextExtracted = extractLineDinarAmounts(nextLine);
+        if (nextExtracted.values.length > 0) {
+          extracted = nextExtracted;
           snippet = `${line} ${lines[idx + 1]}`;
         }
       }
     }
 
-    if (numericTokens.length === 0) {
+    if (extracted.values.length === 0) {
       // Skip noise lines that have no readable dinar value
       continue;
     }
@@ -162,12 +271,15 @@ export function parseReceiptText(rawText: string): GeminiReceiptExtraction {
       .replace(/[^A-Za-z0-9.,DTdt]+$/, '')
       .trim();
     matchedSnippets.push(cleanSnippet || snippet);
+    if (strong) strongMatchCount += 1;
+    else weakMatchCount += 1;
+    if (extracted.hasFormatted) formattedLineCount += 1;
 
-    if (numericTokens.length >= 2) {
+    if (extracted.values.length >= 2) {
       // Columns like [Unit Price] [Line Total] -> take rightmost line total
-      totalDt += Math.round(numericTokens[numericTokens.length - 1]);
+      totalDt += Math.round(extracted.values[extracted.values.length - 1]);
     } else {
-      const singleAmount = numericTokens[0];
+      const singleAmount = extracted.values[0];
       const computed =
         leadingQty > 1 && singleAmount === 1 ? leadingQty * singleAmount : singleAmount;
       totalDt += Math.round(computed);
@@ -181,6 +293,9 @@ export function parseReceiptText(rawText: string): GeminiReceiptExtraction {
       ticketNumber,
       matchedLine: '',
       isBlurry: false,
+      strongMatchCount: 0,
+      weakMatchCount: 0,
+      formattedLineCount: 0,
     };
   }
 
@@ -190,6 +305,9 @@ export function parseReceiptText(rawText: string): GeminiReceiptExtraction {
     ticketNumber,
     matchedLine: matchedSnippets.join(' / ').slice(0, 180),
     isBlurry: false,
+    strongMatchCount,
+    weakMatchCount,
+    formattedLineCount,
   };
 }
 
@@ -325,6 +443,16 @@ async function buildPreprocessedVariants(
   return variants;
 }
 
+function scoreParsedResult(r: ParsedReceiptInternal): number {
+  if (!r.foundDonationLine || r.amountDt < 1) return 0;
+  return (
+    r.strongMatchCount * 100 +
+    r.formattedLineCount * 25 +
+    r.weakMatchCount * 5 +
+    (r.ticketNumber ? 10 : 0)
+  );
+}
+
 export async function extractReceiptWithLocalOcr(
   buffer: Buffer,
   mimeType: string
@@ -335,28 +463,64 @@ export async function extractReceiptWithLocalOcr(
   }
 
   const variants = await buildPreprocessedVariants(buffer);
-  let bestNonBlurryResult: GeminiReceiptExtraction | null = null;
-  let lastResult: GeminiReceiptExtraction = {
+  let bestFoundResult: ParsedReceiptInternal | null = null;
+  let bestNonBlurryResult: ParsedReceiptInternal | null = null;
+  let bestTicketNumber = '';
+  let lastResult: ParsedReceiptInternal = {
     foundDonationLine: false,
     amountDt: 0,
     ticketNumber: '',
     matchedLine: '',
     isBlurry: true,
+    strongMatchCount: 0,
+    weakMatchCount: 0,
+    formattedLineCount: 0,
   };
 
   for (const variant of variants) {
     const text = await recognizeBufferWithPsm(variant.image, variant.psm);
-    const parsed = parseReceiptText(text);
+    const parsed = parseReceiptTextInternal(text);
     lastResult = parsed;
 
-    if (parsed.foundDonationLine && parsed.amountDt >= 1) {
-      return parsed;
+    if (parsed.ticketNumber && !bestTicketNumber) {
+      bestTicketNumber = parsed.ticketNumber;
     }
 
-    if (!parsed.isBlurry && (!bestNonBlurryResult || (parsed.ticketNumber && !bestNonBlurryResult.ticketNumber))) {
+    if (parsed.foundDonationLine && parsed.amountDt >= 1) {
+      if (!bestFoundResult || scoreParsedResult(parsed) > scoreParsedResult(bestFoundResult)) {
+        bestFoundResult = parsed;
+      }
+      // Return immediately only when this pass is at least as good as any prior pass AND has a ticket number
+      if (
+        parsed.strongMatchCount > 0 &&
+        parsed.formattedLineCount > 0 &&
+        parsed.ticketNumber &&
+        bestFoundResult === parsed
+      ) {
+        return {
+          foundDonationLine: parsed.foundDonationLine,
+          amountDt: parsed.amountDt,
+          ticketNumber: parsed.ticketNumber,
+          matchedLine: parsed.matchedLine,
+          isBlurry: parsed.isBlurry,
+        };
+      }
+    }
+
+    if (
+      !parsed.isBlurry &&
+      (!bestNonBlurryResult || (parsed.ticketNumber && !bestNonBlurryResult.ticketNumber))
+    ) {
       bestNonBlurryResult = parsed;
     }
   }
 
-  return bestNonBlurryResult ?? lastResult;
+  const chosen = bestFoundResult ?? bestNonBlurryResult ?? lastResult;
+  return {
+    foundDonationLine: chosen.foundDonationLine,
+    amountDt: chosen.amountDt,
+    ticketNumber: chosen.ticketNumber || bestTicketNumber,
+    matchedLine: chosen.matchedLine,
+    isBlurry: chosen.isBlurry,
+  };
 }

@@ -19,6 +19,7 @@ import type {
 } from '../types';
 import { TRANSLATIONS, getTierMessage } from '../i18n/translations';
 import { CauseIllustration } from './CauseIllustrations';
+import { ContributorsSection } from './ContributorsSection';
 
 interface ImpactScreenProps {
   language: Language;
@@ -226,7 +227,7 @@ export const ImpactScreen: React.FC<ImpactScreenProps> = ({
               </p>
 
               {/* 1. Huge count-up amount */}
-              <div className="flex items-center justify-center lg:justify-start gap-3">
+              <div className="flex items-center justify-center lg:justify-start gap-3 flex-wrap">
                 <Heart
                   className="w-8 h-8 sm:w-10 sm:h-10 text-[#C82A45] fill-[#C82A45] shrink-0"
                   aria-hidden="true"
@@ -235,6 +236,13 @@ export const ImpactScreen: React.FC<ImpactScreenProps> = ({
                   {displayAmount} DT
                 </span>
               </div>
+
+              {impactState.myDonations && (
+                <p className="text-xs sm:text-sm font-bold text-[#0077CC] tabular-nums">
+                  {t.impact.myTotalLabel} : {impactState.myDonations.totalDt} DT ({impactState.myDonations.donationsCount}{' '}
+                  {t.impact.myDonationsCount})
+                </p>
+              )}
 
               {/* 2. Mandatory Arabic phrase for EVERY donor */}
               <p
@@ -600,6 +608,9 @@ export const ImpactScreen: React.FC<ImpactScreenProps> = ({
             </button>
           </div>
         </section>
+
+        {/* 6. Personal Donation Total & Contributors List */}
+        <ContributorsSection language={language} impactState={impactState} />
       </div>
     </div>
   );

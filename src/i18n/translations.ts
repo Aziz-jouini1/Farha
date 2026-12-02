@@ -11,6 +11,7 @@ export interface TranslationBundle {
   nav: {
     operation: string;
     logout: string;
+    myDonations: string;
   };
   stepsProgress: {
     step1: string;
@@ -119,6 +120,13 @@ export interface TranslationBundle {
     lockedLabel: string;
     learnOperationBtn: string;
     scanAnotherBtn: string;
+    myTotalLabel: string;
+    myDonationsCount: string;
+    contributorsTitle: string;
+    contributorsSubtitle: string;
+    youBadge: string;
+    demoContributorBadge: string;
+    ticketsLabel: string;
     causes: Record<CauseId, CauseCopy>;
   };
   operation: {
@@ -153,6 +161,7 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     nav: {
       operation: 'Opération 1 dinar',
       logout: 'Déconnexion',
+      myDonations: 'Mes dons',
     },
     stepsProgress: {
       step1: 'Étape 1 / 3 · Connexion',
@@ -212,7 +221,7 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     upload: {
       title: 'Téléversez votre ticket de caisse',
       subtitle:
-        'Nous lisons uniquement la ligne « Don volontaire SOS » et vérifions que le ticket n’a pas déjà été utilisé.',
+        'Nous lisons uniquement la ligne de don volontaire (ex. « DON VOLONTAI », « Don volontaire SOS » ou « DON ») et vérifions que le ticket n’a pas déjà été utilisé.',
       dropTitle: 'Glissez votre ticket ici ou touchez pour choisir',
       dropHint: 'Formats acceptés : JPG, PNG, WebP ou PDF (max 10 Mo)',
       chooseFile: 'Choisir un fichier',
@@ -232,7 +241,7 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
       fallbackMessageUnreadable:
         'La photo semble floue ou trop sombre. Merci de reprendre une photo bien nette et éclairée du ticket.',
       fallbackMessageNoLine:
-        'Aucune ligne « DON VOLONTAIRE SOS » ou « DON VOLONTAI » n’a été détectée sur ce ticket. Merci de vérifier que votre photo est bien nette et montre le don.',
+        'Aucune ligne de don (« DON VOLONTAI », « DON VOLONTAIRE », « DON SOS » ou « DON ») n’a été détectée sur ce ticket. Merci de vérifier que votre photo est bien nette et montre le don.',
       fallbackAmountLabel: 'Montant déjà donné en caisse (en DT)',
       fallbackContinue: 'Continuer vers mon merci',
       retryAutoRead: 'Réessayer la lecture automatique',
@@ -284,6 +293,14 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
       lockedLabel: 'En cours',
       learnOperationBtn: "Découvrir l'opération 1 dinar",
       scanAnotherBtn: 'Téléverser un autre ticket',
+      myTotalLabel: 'Votre cumul personnel',
+      myDonationsCount: 'ticket(s) confirmé(s)',
+      contributorsTitle: 'Liste des contributeurs',
+      contributorsSubtitle:
+        'Merci aux donateurs qui ont déjà partagé leur geste solidaire.',
+      youBadge: 'Vous',
+      demoContributorBadge: 'Démo',
+      ticketsLabel: 'ticket(s)',
       causes: {
         pens: {
           title: 'Stylos et trousses',
@@ -370,6 +387,7 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     nav: {
       operation: 'عملية 1 دينار',
       logout: 'تسجيل الخروج',
+      myDonations: 'تبرعاتي',
     },
     stepsProgress: {
       step1: 'الخطوة 1 / 3 · تسجيل الدخول',
@@ -428,7 +446,7 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     upload: {
       title: 'ارفع وصل الشراء الخاص بك',
       subtitle:
-        'نقرأ فقط سطر «Don volontaire SOS» ونتأكد أن الوصل لم يُستعمل مرتين.',
+        'نقرأ فقط سطر التبرع التطوعي (مثل «DON VOLONTAI» أو «Don volontaire SOS» أو «DON») ونتأكد أن الوصل لم يُستعمل مرتين.',
       dropTitle: 'اسحب الوصل هنا أو اضغط للاختيار',
       dropHint: 'الصيغ المقبولة: JPG أو PNG أو WebP أو PDF (بحد أقصى 10 ميغابايت)',
       chooseFile: 'اختر ملفاً',
@@ -448,7 +466,7 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
       fallbackMessageUnreadable:
         'تبدو الصورة غير واضحة أو داكنة. يرجى التقاط صورة أوضح وأكثر إضاءة للوصل.',
       fallbackMessageNoLine:
-        'لم يتم رصد سطر « DON VOLONTAIRE SOS » أو « DON VOLONTAI » في هذا الوصل. يرجى التأكد من وضوح الصورة وظهور سطر التبرع.',
+        'لم يتم رصد سطر تبرع (« DON VOLONTAI » أو « DON VOLONTAIRE » أو « DON ») في هذا الوصل. يرجى التأكد من وضوح الصورة وظهور سطر التبرع.',
       fallbackAmountLabel: 'المبلغ الذي تبرعت به عند الصندوق (بالدينار)',
       fallbackContinue: 'المتابعة إلى رسالة الشكر',
       retryAutoRead: 'إعادة القراءة الآلية',
@@ -497,6 +515,14 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
       lockedLabel: 'قيد التقدم',
       learnOperationBtn: 'اكتشف عملية 1 دينار',
       scanAnotherBtn: 'رفع وصل آخر',
+      myTotalLabel: 'إجمالي تبرعاتك الشخصية',
+      myDonationsCount: 'وصل (وصولات) مؤكدة',
+      contributorsTitle: 'قائمة المساهمين',
+      contributorsSubtitle:
+        'شكراً للمتبرعين الذين شاركوا مساهمتهم التضامنية معنا.',
+      youBadge: 'أنت',
+      demoContributorBadge: 'تجريبي',
+      ticketsLabel: 'وصل',
       causes: {
         pens: {
           title: 'أقلام ومقلمات',

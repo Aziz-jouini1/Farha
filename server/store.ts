@@ -1,7 +1,15 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import type { AllocationMap, CauseId, ImpactState, MilestoneStatus } from '../src/types.ts';
+import type {
+  AllocationMap,
+  AuthUser,
+  CauseId,
+  ContributorSummary,
+  ImpactState,
+  MilestoneStatus,
+  UserDonationSummary,
+} from '../src/types.ts';
 
 export interface StoredUser {
   id: string;
@@ -13,9 +21,20 @@ export interface StoredUser {
   createdAt: string;
 }
 
+export interface StoredContribution {
+  id: string;
+  userId: string;
+  name: string;
+  amountDt: number;
+  allocations: AllocationMap;
+  createdAt: string;
+  isDemo?: boolean;
+}
+
 export interface PersistedStore {
   users: StoredUser[];
   usedTicketHashes: string[];
+  contributions: StoredContribution[];
   demoTotalsByCause: AllocationMap;
   demoCollectiveGoalDt: number;
   demoBusGoalDt: number;
@@ -33,9 +52,58 @@ const MILESTONE_THRESHOLDS: { id: CauseId; thresholdDt: number }[] = [
   { id: 'school_bus', thresholdDt: 4500 },
 ];
 
+const DEFAULT_DEMO_CONTRIBUTIONS: StoredContribution[] = [
+  {
+    id: 'demo-1',
+    userId: 'demo-user-1',
+    name: 'Amira B.',
+    amountDt: 5,
+    allocations: { pens: 1, books: 1, backpacks: 1, clothes_tablets: 0, school_bus: 2 },
+    createdAt: '2026-12-01T10:15:00.000Z',
+    isDemo: true,
+  },
+  {
+    id: 'demo-2',
+    userId: 'demo-user-2',
+    name: 'Youssef K.',
+    amountDt: 3,
+    allocations: { pens: 0, books: 1, backpacks: 1, clothes_tablets: 0, school_bus: 1 },
+    createdAt: '2026-12-01T12:30:00.000Z',
+    isDemo: true,
+  },
+  {
+    id: 'demo-3',
+    userId: 'demo-user-3',
+    name: 'Sarra M.',
+    amountDt: 10,
+    allocations: { pens: 1, books: 2, backpacks: 2, clothes_tablets: 2, school_bus: 3 },
+    createdAt: '2026-12-01T14:45:00.000Z',
+    isDemo: true,
+  },
+  {
+    id: 'demo-4',
+    userId: 'demo-user-4',
+    name: 'Mehdi T.',
+    amountDt: 2,
+    allocations: { pens: 1, books: 1, backpacks: 0, clothes_tablets: 0, school_bus: 0 },
+    createdAt: '2026-12-01T16:20:00.000Z',
+    isDemo: true,
+  },
+  {
+    id: 'demo-5',
+    userId: 'demo-user-5',
+    name: 'Ines H.',
+    amountDt: 1,
+    allocations: { pens: 0, books: 0, backpacks: 0, clothes_tablets: 0, school_bus: 1 },
+    createdAt: '2026-12-01T18:05:00.000Z',
+    isDemo: true,
+  },
+];
+
 const DEFAULT_STORE: PersistedStore = {
   users: [],
   usedTicketHashes: [],
+  contributions: DEFAULT_DEMO_CONTRIBUTIONS,
   demoTotalsByCause: {
     pens: 420,
     books: 680,
@@ -72,6 +140,9 @@ export function readStore(): PersistedStore {
     return {
       users: Array.isArray(parsed.users) ? parsed.users : [],
       usedTicketHashes: Array.isArray(parsed.usedTicketHashes) ? parsed.usedTicketHashes : [],
+      contributions: Array.isArray(parsed.contributions)
+        ? parsed.contributions
+        : structuredClone(DEFAULT_DEMO_CONTRIBUTIONS),
       demoTotalsByCause: {
         ...DEFAULT_STORE.demoTotalsByCause,
         ...(parsed.demoTotalsByCause ?? {}),
@@ -204,7 +275,24 @@ export function consumeAllocationToken(
   return { valid: true, amountDt: entry.amountDt };
 }
 
-export function buildImpactState(store: PersistedStore): ImpactState {
+export function recordContribution(
+  store: PersistedStore,
+  user: AuthUser,
+  amountDt: number,
+  allocations: AllocationMap
+): void {
+  store.contributions.push({
+    id: crypto.randomUUID(),
+    userId: user.id,
+    name: user.name,
+    amountDt,
+    allocations,
+    createdAt: new Date().toISOString(),
+    isDemo: false,
+  });
+}
+
+export function buildImpactState(store: PersistedStore, currentUserId?: string): ImpactState {
   const totals = store.demoTotalsByCause;
   const demoTotalCollectiveDt =
     totals.pens +
@@ -219,6 +307,53 @@ export function buildImpactState(store: PersistedStore): ImpactState {
     unlocked: demoTotalCollectiveDt >= m.thresholdDt,
   }));
 
+  const grouped = new Map<string, ContributorSummary>();
+  let myTotalDt = 0;
+  let myDonationsCount = 0;
+
+  for (const item of store.contributions) {
+    if (!item.isDemo && currentUserId && item.userId === currentUserId) {
+      myTotalDt = Math.round((myTotalDt + item.amountDt) * 100) / 100;
+      myDonationsCount += 1;
+    }
+
+    const existing = grouped.get(item.userId);
+    if (existing) {
+      existing.totalDt = Math.round((existing.totalDt + item.amountDt) * 100) / 100;
+      existing.donationsCount += 1;
+      if (item.createdAt > existing.lastDonatedAt) {
+        existing.lastDonatedAt = item.createdAt;
+        existing.name = item.name;
+      }
+    } else {
+      grouped.set(item.userId, {
+        id: item.userId,
+        name: item.name,
+        totalDt: Math.round(item.amountDt * 100) / 100,
+        donationsCount: 1,
+        lastDonatedAt: item.createdAt,
+        isDemo: Boolean(item.isDemo),
+        isCurrentUser: Boolean(currentUserId && item.userId === currentUserId),
+      });
+    }
+  }
+
+  const contributors = [...grouped.values()]
+    .sort((a, b) => {
+      if (b.totalDt !== a.totalDt) {
+        return b.totalDt - a.totalDt;
+      }
+      if (b.donationsCount !== a.donationsCount) {
+        return b.donationsCount - a.donationsCount;
+      }
+      return b.lastDonatedAt.localeCompare(a.lastDonatedAt);
+    })
+    .slice(0, 20);
+
+  const myDonations: UserDonationSummary | undefined = currentUserId
+    ? { totalDt: myTotalDt, donationsCount: myDonationsCount }
+    : undefined;
+
   return {
     demoTotalsByCause: totals,
     demoTotalCollectiveDt,
@@ -226,5 +361,7 @@ export function buildImpactState(store: PersistedStore): ImpactState {
     demoBusGoalDt: store.demoBusGoalDt,
     demoDonorCount: store.demoDonorCount,
     milestones,
+    contributors,
+    ...(myDonations ? { myDonations } : {}),
   };
 }

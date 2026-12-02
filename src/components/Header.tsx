@@ -1,5 +1,5 @@
 import React from 'react';
-import { Globe, Info, LogOut } from 'lucide-react';
+import { Globe, Heart, Info, LogOut } from 'lucide-react';
 import type { AuthUser, Language, Screen } from '../types';
 import { TRANSLATIONS } from '../i18n/translations';
 import { SosLogo } from './SosLogo';
@@ -8,6 +8,7 @@ interface HeaderProps {
   language: Language;
   currentScreen: Screen;
   currentUser: AuthUser | null;
+  myTotalDt?: number;
   onOpenOperation: () => void;
   onLogoClick: () => void;
   onLogout: () => void;
@@ -18,6 +19,7 @@ export const Header: React.FC<HeaderProps> = ({
   language,
   currentScreen,
   currentUser,
+  myTotalDt,
   onOpenOperation,
   onLogoClick,
   onLogout,
@@ -51,9 +53,20 @@ export const Header: React.FC<HeaderProps> = ({
             <span>{t.nav.operation}</span>
           </button>
           {currentUser && (
-            <span className="font-title text-lg sm:text-2xl font-extrabold text-[#0E0868] truncate max-w-[140px] sm:max-w-[240px]">
-              {currentUser.name}
-            </span>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="font-title text-lg sm:text-2xl font-extrabold text-[#0E0868] truncate max-w-[120px] sm:max-w-[200px]">
+                {currentUser.name}
+              </span>
+              {typeof myTotalDt === 'number' && (
+                <span
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/85 text-[#0E0868] text-xs sm:text-sm font-extrabold tabular-nums whitespace-nowrap shadow-xs"
+                  title={t.nav.myDonations}
+                >
+                  <Heart className="w-3.5 h-3.5 text-[#C82A45] fill-[#C82A45] shrink-0" aria-hidden="true" />
+                  <span>{myTotalDt} DT</span>
+                </span>
+              )}
+            </div>
           )}
         </div>
 

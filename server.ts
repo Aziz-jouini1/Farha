@@ -11,6 +11,7 @@ import {
   requireAuth,
   signAuthToken,
   signOAuthState,
+  verifyAuthToken,
   verifyOAuthState,
   verifyPassword,
   type AuthenticatedRequest,
@@ -26,6 +27,7 @@ import {
   isAnyHashUsed,
   normalizeTicketNumber,
   readStore,
+  recordContribution,
   recordHashesUsed,
   upsertOAuthUser,
   writeStore,
@@ -420,9 +422,12 @@ async function startServer() {
     return res.json({ user: req.user });
   });
 
-  app.get('/api/impact', (_req, res) => {
+  app.get('/api/impact', (req, res) => {
+    const header = req.headers.authorization;
+    const token = header && header.startsWith('Bearer ') ? header.slice('Bearer '.length).trim() : '';
+    const user = token ? verifyAuthToken(token) : null;
     const store = readStore();
-    res.json(buildImpactState(store));
+    res.json(buildImpactState(store, user?.id));
   });
 
   app.post('/api/receipt/analyze', requireAuth, async (req: AuthenticatedRequest, res) => {
@@ -590,9 +595,12 @@ async function startServer() {
           Math.round((store.demoTotalsByCause[cause] + sanitized[cause]) * 100) / 100;
       }
       store.demoDonorCount += 1;
+      if (req.user) {
+        recordContribution(store, req.user, amountDt, sanitized);
+      }
 
       writeStore(store);
-      return res.json(buildImpactState(store));
+      return res.json(buildImpactState(store, req.user?.id));
     } catch (err) {
       console.error('Allocation error:', err);
       return res.status(500).json({ errorCode: 'ALLOCATION_FAILED' });
